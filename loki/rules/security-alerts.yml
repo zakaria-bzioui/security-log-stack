@@ -1,0 +1,58 @@
+groups:
+  - name: ssh-and-auth
+    interval: 1m
+    rules:
+      - alert: SSHBruteForce
+        expr: |
+          sum by (src_ip) (
+            count_over_time({job="auth"} |= "Failed password" | regexp `from (?P<src_ip>\d+\.\d+\.\d+\.\d+)` [5m])
+          ) > 5
+        for: 1m
+        labels:
+          severity: high
+          attack: T1110
+        annotations:
+          summary: "SSH brute force from {{ $labels.src_ip }}"
+          description: "More than 5 failed SSH logins in 5 minutes from one source."
+
+      - alert: SSHRootLoginSuccess
+        expr: |
+          sum(count_over_time({job="auth"} |= "Accepted" |= "for root" [5m])) > 0
+        labels:
+          severity: critical
+          attack: T1078
+        annotations:
+          summary: "Successful SSH login as root"
+          description: "Root should not log in over SSH. Check who and from where."
+
+      - alert: SudoAuthFailures
+        expr: |
+          sum(count_over_time({job="auth"} |= "sudo" |= "authentication failure" [10m])) > 3
+        labels:
+          severity: medium
+          attack: T1548.003
+        annotations:
+          summary: "Repeated sudo authentication failures"
+          description: "More than 3 failed sudo attempts in 10 minutes."
+
+      - alert: LocalUserCreated
+        expr: |
+          sum(count_over_time({job="auth"} |= "useradd" |= "new user" [10m])) > 0
+        labels:
+          severity: high
+          attack: T1136.001
+        annotations:
+          summary: "New local user account created"
+          description: "A useradd event was logged. Confirm it was expected."
+
+  - name: pipeline-health
+    interval: 1m
+    rules:
+      - alert: AuthLogsStopped
+        expr: absent_over_time({job="auth"}[30m])
+        for: 5m
+        labels:
+          severity: medium
+        annotations:
+          summary: "No auth logs received for 30 minutes"
+          description: "Log forwarding may be broken or the host is down."
