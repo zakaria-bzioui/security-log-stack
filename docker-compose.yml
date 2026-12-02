@@ -1,0 +1,71 @@
+name: security-log-stack
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+
+services:
+  loki:
+    <<: *hardening
+    image: grafana/loki:${LOKI_VERSION:-3.0.0}
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    volumes:
+      - ./loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - ./loki/rules:/loki/rules/fake:ro
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+    mem_limit: 1g
+
+  promtail:
+    <<: *hardening
+    image: grafana/promtail:${PROMTAIL_VERSION:-3.0.0}
+    command: ["-config.file=/etc/promtail/promtail-config.yml"]
+    volumes:
+      - ./promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - ./logs:/var/log/lab:ro
+      - promtail-positions:/tmp
+    ports:
+      - "127.0.0.1:1514:1514"
+    depends_on:
+      - loki
+    mem_limit: 256m
+
+  alertmanager:
+    <<: *hardening
+    image: prom/alertmanager:${ALERTMANAGER_VERSION:-v0.27.0}
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    mem_limit: 256m
+
+  grafana:
+    <<: *hardening
+    image: grafana/grafana:${GRAFANA_VERSION:-11.0.0}
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - loki
+    mem_limit: 512m
+
+volumes:
+  loki-data:
+  promtail-positions:
+  alertmanager-data:
+  grafana-data:
